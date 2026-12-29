@@ -203,18 +203,19 @@ export class JsonEventParser extends Transform {
         // After open quote
         // Get current byte from buffer
         char = buffer[i];
-        // Check for carry over of a multi byte char split between data chunks
-        // & fill temp buffer it with start of this data chunk up to the boundary limit set in the last iteration
         if (this.bytes_remaining > 0) {
-          let j;
-          for (j = 0; j < this.bytes_remaining; j++) {
-            this.temp_buffs[this.bytes_in_sequence][this.bytes_in_sequence - this.bytes_remaining + j] = buffer[j];
+          // A UTF-8 sequence may span more than two chunks.
+          const pending: Buffer = this.temp_buffs[this.bytes_in_sequence];
+          const copied = buffer.copy(pending, pending.length - this.bytes_remaining, i);
+          this.bytes_remaining -= copied;
+          if (this.bytes_remaining > 0) {
+            return;
           }
 
-          this.appendStringBuf(this.temp_buffs[this.bytes_in_sequence]);
-          this.bytes_in_sequence = this.bytes_remaining = 0;
-          i = i + j - 1;
-        } else if (this.bytes_remaining === 0 && char >= 128) {
+          this.appendStringBuf(pending);
+          this.bytes_in_sequence = 0;
+          i += copied - 1;
+        } else if (char >= 128) {
           // Else if no remainder bytes carried over, parse multi byte (>=128) chars one at a time
           if (char <= 193 || char > 244) {
             throw new Error(`Invalid UTF-8 character at position ${i} in state ${JsonEventParser.tokenName(this.tState)}`);
